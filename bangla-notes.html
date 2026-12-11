@@ -32,20 +32,34 @@ header .sp{flex:1}
 @keyframes p{70%{box-shadow:0 0 0 16px #ff4d6d00}100%{box-shadow:0 0 0 0 #ff4d6d00}}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;opacity:0;pointer-events:none;transition:.25s;max-width:86%;text-align:center}
 #toast.on{opacity:1}
+
+.card{user-select:none;-webkit-user-select:none}
+.srch{padding:0 16px 8px}
+#q{width:100%;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;font-size:15px;border-radius:14px;padding:11px 14px;outline:0}
+#shw{position:fixed;inset:0;background:#0006;display:none;align-items:flex-end;z-index:20}
+#shw.on{display:flex}
+#sh{background:var(--card);width:100%;border-radius:22px 22px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));display:grid;gap:10px}
+.sb{border:0;background:var(--bg);color:var(--tx);font:inherit;font-size:16px;padding:14px;border-radius:14px}
+.sb.red{color:#e5384f}
+.row{display:flex;gap:8px}.row .sb{flex:1}
+.sl{font-size:13px;color:var(--mut)}
 </style>
 </head>
 <body>
 <section class="view on" id="v1">
-  <header>📝 আমার নোট</header>
+  <header><span id="ttl">📝 আমার নোট</span><span class="sp"></span><button class="ib" id="gear" aria-label="সেটিংস">⚙</button></header>
+  <div class="srch"><input id="q" type="search" placeholder="🔍 নোট খুঁজুন"></div>
   <div id="list"></div>
   <button id="add" aria-label="নতুন নোট">+</button>
 </section>
 <section class="view" id="v2">
-  <header><button class="ib" id="back" aria-label="পেছনে">←</button><span class="sp"></span><button class="ib" id="del" aria-label="মুছুন">🗑</button></header>
+  <header><button class="ib" id="back" aria-label="পেছনে">←</button><span class="sp"></span><button class="ib" id="pin" aria-label="পিন">📌</button><button class="ib" id="del" aria-label="মুছুন">🗑</button></header>
   <textarea id="ed" placeholder="এখানে লিখুন বা মাইক চেপে বলুন…" spellcheck="false"></textarea>
   <div id="foot"><span class="ts" id="fts"></span></div>
   <button id="mic" aria-label="ভয়েস টাইপ"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
 </section>
+<div id="shw"><div id="sh"></div></div>
+<input type="file" id="fi" accept=".json,application/json" hidden>
 <div id="toast"></div>
 <script>
 (function(){
@@ -56,19 +70,51 @@ function persist(){try{localStorage.setItem(K,JSON.stringify(notes))}catch(e){to
 function fmt(ts){var d=new Date(ts);
  return d.toLocaleTimeString("bn-BD",{hour:"numeric",minute:"2-digit",hour12:true})+" · "+d.toLocaleDateString("bn-BD",{day:"numeric",month:"long",year:"numeric"})}
 function toast(m){var t=$("toast");t.textContent=m;t.className="on";clearTimeout(t._t);t._t=setTimeout(function(){t.className=""},2200)}
-function render(){var L=$("list");L.innerHTML="";
- if(!notes.length){L.innerHTML='<div class="empty">কোনো নোট নেই<br>+ চেপে শুরু করুন</div>';return}
- notes.slice().sort(function(a,b){return b.ts-a.ts}).forEach(function(n){
+function render(){var L=$("list"),q=$("q").value.trim().toLowerCase();L.innerHTML="";
+ var arr=notes.filter(function(n){return !q||n.text.toLowerCase().indexOf(q)>-1});
+ if(!arr.length){L.innerHTML='<div class="empty">'+(q?"কিছু পাওয়া যায়নি":"কোনো নোট নেই<br>+ চেপে শুরু করুন")+'</div>';return}
+ arr.sort(function(a,b){return (b.pin?1:0)-(a.pin?1:0)||b.ts-a.ts}).forEach(function(n){
   var c=document.createElement("div");c.className="card";
   var p=document.createElement("p");p.textContent=n.text;
-  var s=document.createElement("span");s.className="ts";s.textContent=fmt(n.ts);
-  c.appendChild(p);c.appendChild(s);c.onclick=function(){openNote(n.id)};L.appendChild(c)})}
+  var s=document.createElement("span");s.className="ts";s.textContent=(n.pin?"📌 ":"")+fmt(n.ts);
+  c.appendChild(p);c.appendChild(s);
+  var t=null,lp=false;
+  c.addEventListener("touchstart",function(){lp=false;t=setTimeout(function(){lp=true;menu(n)},500)},{passive:true});
+  ["touchend","touchmove","touchcancel"].forEach(function(e){c.addEventListener(e,function(){clearTimeout(t)},{passive:true})});
+  c.addEventListener("contextmenu",function(e){e.preventDefault()});
+  c.onclick=function(){if(lp){lp=false;return}openNote(n.id)};L.appendChild(c)})}
+$("q").oninput=render;
+function sheet(h){$("sh").innerHTML=h;$("shw").className="on"}
+function closeSheet(){$("shw").className=""}
+$("shw").onclick=function(e){if(e.target===this)closeSheet()};
+function menu(n){
+ sheet('<button class="sb" id="m1">'+(n.pin?"📌 পিন সরান":"📌 পিন করুন")+'</button><button class="sb red" id="m2">🗑 মুছুন</button><button class="sb" id="m3">বাতিল</button>');
+ $("m1").onclick=function(){n.pin=!n.pin;persist();push(n);closeSheet();render()};
+ $("m2").onclick=function(){notes=notes.filter(function(x){return x!==n});persist();drop(n.id);closeSheet();render();toast("নোট মুছে গেছে")};
+ $("m3").onclick=closeSheet}
+var S={theme:"auto",fs:18};
+try{S=Object.assign(S,JSON.parse(localStorage.getItem("bn_set")||"{}"))}catch(e){}
+function applyS(){var r=document.documentElement;if(S.theme==="auto")r.removeAttribute("data-theme");else r.setAttribute("data-theme",S.theme);$("ed").style.fontSize=S.fs+"px";try{localStorage.setItem("bn_set",JSON.stringify(S))}catch(e){}}
+$("gear").onclick=function(){
+ sheet('<div class="sl">থিম</div><div class="row"><button class="sb" data-t="auto">অটো</button><button class="sb" data-t="light">হালকা</button><button class="sb" data-t="dark">গাঢ়</button></div><div class="sl">লেখার সাইজ</div><input type="range" id="fs" min="14" max="28" value="'+S.fs+'" style="width:100%"><div class="sl">ব্যাকআপ (নোট ফাইলে সেভ / ফাইল থেকে ফেরত)</div><div class="row"><button class="sb" id="ex">⬇ এক্সপোর্ট</button><button class="sb" id="im">⬆ ইমপোর্ট</button></div><button class="sb" id="cl">বন্ধ করুন</button>');
+ Array.prototype.forEach.call(document.querySelectorAll("[data-t]"),function(b){b.onclick=function(){S.theme=b.getAttribute("data-t");applyS()}});
+ $("fs").oninput=function(){S.fs=+this.value;applyS()};
+ $("ex").onclick=function(){var b=new Blob([JSON.stringify(notes)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="notes-backup.json";document.body.appendChild(a);a.click();a.remove();toast("ব্যাকআপ ফাইল ডাউনলোড হচ্ছে")};
+ $("im").onclick=function(){$("fi").click()};
+ $("cl").onclick=closeSheet};
+$("fi").onchange=function(){var f=this.files[0];if(!f)return;var r=new FileReader();
+ r.onload=function(){try{var arr=JSON.parse(r.result),have={},add=0;notes.forEach(function(n){have[n.id]=1});
+  arr.forEach(function(n){if(n&&n.id&&typeof n.text==="string"&&!have[n.id]){var x={id:n.id,text:n.text,ts:n.ts||Date.now(),pin:!!n.pin};notes.push(x);push(x);add++}});
+  persist();render();closeSheet();toast(add+"টি নোট ফেরত এসেছে")}catch(e){toast("ফাইলটি পড়া যায়নি")}};
+ r.readAsText(f);this.value=""};
+$("pin").onclick=function(){if(!cur)return;cur.pin=!cur.pin;pinUi();persist();push(cur);toast(cur.pin?"পিন করা হয়েছে":"পিন সরানো হয়েছে")};
+function pinUi(){$("pin").style.opacity=cur&&cur.pin?1:.4}
 function show(v){$("v1").classList.toggle("on",v==1);$("v2").classList.toggle("on",v==2)}
 function openNote(id){
  if(id){cur=notes.filter(function(n){return n.id==id})[0]}
  else{cur={id:Date.now(),text:"",ts:Date.now()};notes.push(cur)}
  dirty=false;delArm=false;$("ed").value=cur.text;$("fts").textContent=cur.text?"সর্বশেষ: "+fmt(cur.ts):"";
- show(2);location.hash="edit";
+ show(2);location.hash="edit";pinUi();
  if(!id)setTimeout(function(){$("ed").focus()},50)}
 function saveText(){if(!cur)return;cur.text=$("ed").value;persist();push(cur)}
 function closeNote(){
@@ -125,7 +171,7 @@ $("mic").onclick=function(){on?stopVoice():startVoice()};
 
 /* account sync */
 var col=null;
-function push(n){if(col&&n){try{col.doc(String(n.id)).set({id:n.id,text:n.text,ts:n.ts}).catch(function(){})}catch(e){}}}
+function push(n){if(col&&n){try{col.doc(String(n.id)).set({id:n.id,text:n.text,ts:n.ts,pin:!!n.pin}).catch(function(){})}catch(e){}}}
 function drop(id){if(col){try{col.doc(String(id)).delete().catch(function(){})}catch(e){}}}
 function startSync(){
  if(!window.claude||!claude.use)return;
@@ -136,23 +182,23 @@ function startSync(){
    var flag="bn_synced_"+id;
    col.onSnapshot(function(snap){
     if(snap.metadata&&snap.metadata.fromCache)return;
-    var remote=[];snap.docs.forEach(function(d){var x=d.data();remote.push({id:x.id,text:x.text,ts:x.ts})});
+    var remote=[];snap.docs.forEach(function(d){var x=d.data();remote.push({id:x.id,text:x.text,ts:x.ts,pin:!!x.pin})});
     var synced=false;try{synced=localStorage.getItem(flag)==="1"}catch(e){}
     if(!synced){
      var have={};remote.forEach(function(n){have[n.id]=1});
-     notes.forEach(function(n){if(!have[n.id]){push(n);remote.push({id:n.id,text:n.text,ts:n.ts})}});
+     notes.forEach(function(n){if(!have[n.id]){push(n);remote.push({id:n.id,text:n.text,ts:n.ts,pin:!!n.pin})}});
      try{localStorage.setItem(flag,"1")}catch(e){}
     }
     var open=cur;
     notes=remote.map(function(n){return open&&n.id==open.id?open:n});
     if(open&&!notes.some(function(n){return n===open}))notes.push(open);
     persist();if(!cur)render();
-    document.querySelector("#v1 header").textContent="📝 আমার নোট ☁";
+    $("ttl").textContent="📝 আমার নোট ☁";
    });
   });
  }).catch(function(){});
 }
-load();render();startSync();
+load();applyS();render();startSync();
 if(location.hash==="#edit")location.hash="";
 })();
 </script>
